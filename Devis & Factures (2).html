@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Devis & Factures</title>
+<style>
+:root{--bg:#f6f6f4;--card:#fff;--tx:#1d1d1b;--mut:#6b6b66;--ac:#1f6feb;--bd:#e2e2dd;--ok:#1a7f4b;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161615;--card:#222221;--tx:#efefec;--mut:#9a9a94;--ac:#5b9bff;--bd:#383836;--ok:#4cc38a}}
+:root[data-theme="dark"]{--bg:#161615;--card:#222221;--tx:#efefec;--mut:#9a9a94;--ac:#5b9bff;--bd:#383836;--ok:#4cc38a}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+#app,nav{max-width:760px;margin:0 auto;padding:12px 14px}
+nav{display:flex;gap:6px;padding-bottom:0}
+nav button{flex:1;background:var(--card);border:1px solid var(--bd);color:var(--tx);padding:10px;border-radius:10px;font:inherit}
+nav button.on{background:var(--ac);color:#fff;border-color:var(--ac)}
+h2{margin:6px 0 10px;font-size:20px}
+label{display:block;font-size:13px;color:var(--mut);margin:10px 0 3px}
+input,select,textarea{width:100%;padding:10px;border:1px solid var(--bd);border-radius:8px;background:var(--card);color:var(--tx);font:inherit}
+button{font:inherit;cursor:pointer}
+button.p{background:var(--ac);color:#fff;border:0;border-radius:10px;padding:11px 14px}
+button.g{background:var(--card);color:var(--tx);border:1px solid var(--bd);border-radius:10px;padding:10px 12px}
+button.d{color:#c0392b}
+.row{display:flex;gap:8px;margin:8px 0}.row>*{flex:1}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:12px;margin:8px 0}
+.card.c{cursor:pointer}
+.between{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.mut{color:var(--mut);font-size:14px}.amt{font-weight:600;margin-top:4px}
+.badge{font-size:12px;padding:2px 8px;border-radius:99px;border:1px solid var(--bd);color:var(--mut)}
+.stats{display:flex;gap:8px}.stats>div{flex:1;background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:10px}
+.stats small{display:block;color:var(--mut)}.stats b{font-size:18px}
+.chips{display:flex;gap:6px;margin:8px 0}.chips button{padding:6px 12px;border-radius:99px;border:1px solid var(--bd);background:var(--card);color:var(--tx)}
+.chips button.on{background:var(--tx);color:var(--bg)}
+.line{border:1px solid var(--bd);border-radius:10px;padding:8px;margin:8px 0;background:var(--card)}
+.line .row{margin:6px 0 0}
+.tot{text-align:right;margin:10px 0}.tot b{font-size:18px}
+.doc{background:#fff;color:#111;border:1px solid var(--bd);border-radius:12px;padding:16px;margin:8px 0}
+.doc table{width:100%;border-collapse:collapse;margin:12px 0;font-size:14px}
+.doc th,.doc td{text-align:left;padding:6px 4px;border-bottom:1px solid #ddd}
+.doc .r{text-align:right}
+.scroll{overflow-x:auto}
+@page{size:A4;margin:0}
+@media print{nav,.noprint{display:none!important}body{background:#fff;padding:14mm}.doc{border:0;padding:0}#app{max-width:none;padding:0}}
+</style></head>
+<body>
+<nav><button data-n="list" onclick="go('list')">Documents</button><button data-n="clients" onclick="go('clients')">Clients</button><button data-n="mat" onclick="go('mat')">Matériel</button><button data-n="set" onclick="go('set')">Réglages</button></nav>
+<div id="app"></div>
+<script>
+const $=s=>document.querySelector(s);
+const esc=s=>String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+let S=null;
+try{S=JSON.parse(localStorage.getItem("df1")||"null")}catch(e){}
+S=S||{settings:{name:"",addr:"",siret:"",email:"",tel:"",tva:20,cur:"€",mentions:""},clients:[],docs:[]};
+S.mat=S.mat||[];
+function save(){try{localStorage.setItem("df1",JSON.stringify(S))}catch(e){}}
+const uid=()=>Math.random().toString(36).slice(2,9);
+const fmt=n=>(n||0).toLocaleString("fr-FR",{minimumFractionDigits:2,maximumFractionDigits:2})+" "+S.settings.cur;
+const fd=s=>s?s.split("-").reverse().join("/"):"";
+const today=(o=0)=>{const d=new Date();d.setDate(d.getDate()+o);return d.toISOString().slice(0,10)};
+const J=l=>l.j===undefined||l.j===""?1:+l.j||0;
+const T=d=>{let bt=0,tv=0;d.lines.forEach(l=>{const m=(+l.q||0)*J(l)*(+l.p||0);bt+=m;tv+=m*(+l.t||0)/100});const rem=d.rem?Math.min(Math.max(+d.remAmt||0,0),bt):0;const ht=bt-rem;if(bt>0)tv=tv*ht/bt;return{bt,rem,ht,tv,ttc:ht+tv}};
+const cl=id=>S.clients.find(c=>c.id==id)||{};
+const ST={devis:["Brouillon","Envoyé","Accepté","Refusé"],facture:["Brouillon","Envoyée","Payée"]};
+let v={n:"list"},f="all",cur=null,delF=null,msg="";
+
+function go(n,id){v={n,id};delF=null;msg="";R();scrollTo(0,0)}
+function R(){
+  $("#app").innerHTML=({list:vList,edit:vEdit,view:vView,clients:vClients,mat:vMat,set:vSet})[v.n]();
+  if(v.n=="edit")tot();
+  document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.n==v.n||(b.dataset.n=="list"&&(v.n=="edit"||v.n=="view"))));
+}
+function nextNum(type,date){const y=date.slice(0,4),p=type=="devis"?"DEV":"FAC";const n=S.docs.filter(d=>d.type==type&&d.date.slice(0,4)==y).length+1;return p+"-"+y+"-"+String(n).padStart(3,"0")}
+
+function vList(){
+  const fa=S.docs.filter(d=>d.type=="facture");
+  const paid=fa.filter(d=>d.status=="Payée").reduce((a,d)=>a+T(d).ttc,0);
+  const pend=fa.filter(d=>d.status=="Envoyée").reduce((a,d)=>a+T(d).ttc,0);
+  const ds=S.docs.filter(d=>f=="all"||d.type==f).sort((a,b)=>b.date.localeCompare(a.date)||b.num.localeCompare(a.num));
+  return `<div class="stats"><div><small>Encaissé</small><b>${fmt(paid)}</b></div><div><small>À encaisser</small><b>${fmt(pend)}</b></div></div>
+  <div class="row"><button class="p" onclick="nd('devis')">+ Devis</button><button class="p" onclick="nd('facture')">+ Facture</button></div>
+  <div class="chips">${[["all","Tous"],["devis","Devis"],["facture","Factures"]].map(x=>`<button class="${f==x[0]?"on":""}" onclick="f='${x[0]}';R()">${x[1]}</button>`).join("")}</div>
+  ${ds.map(d=>`<div class="card c" onclick="go('view','${d.id}')"><div class="between"><b>${esc(d.num)}</b><span class="badge">${esc(d.status)}</span></div><div class="mut">${esc(cl(d.clientId).name||"Sans client")} · ${fd(d.date)}</div><div class="amt">${fmt(T(d).ttc)}</div></div>`).join("")||`<p class="mut">Aucun document pour l’instant. Créez votre premier devis ou votre première facture.</p>`}`;
+}
+function nd(type){
+  cur={id:uid(),type,num:"",date:today(),due:today(30),clientId:S.clients[0]?S.clients[0].id:"",status:"Brouillon",lines:[{d:"",q:1,p:0,t:S.settings.tva}],note:"",isNew:true};
+  go("edit");
+}
+function vEdit(){
+  const d=cur;
+  return `<h2>${d.isNew?"Nouveau":"Modifier"} ${d.type=="devis"?"devis":"facture"}</h2>
+  <label>Client</label>
+  <select onchange="cur.clientId=this.value"><option value="">— Choisir —</option>${S.clients.map(c=>`<option value="${c.id}" ${c.id==d.clientId?"selected":""}>${esc(c.name)}</option>`).join("")}</select>
+  <div class="row"><input id="qc" placeholder="Nouveau client…"><button class="g" style="flex:0 0 auto" onclick="qc()">Ajouter</button></div>
+  <div class="row"><div><label>Date</label><input type="date" value="${d.date}" onchange="cur.date=this.value"></div>
+  ${d.type=="devis"?"":`<div><label>Échéance</label><input type="date" value="${d.due}" onchange="cur.due=this.value"></div>`}</div>
+  <label>Lignes</label>
+  ${d.lines.map((l,i)=>`<div class="line"><input placeholder="Description" value="${esc(l.d)}" oninput="cur.lines[${i}].d=this.value">
+  <div class="row"><div><label>Qté</label><input type="number" step="any" value="${l.q}" oninput="cur.lines[${i}].q=this.value;tot()"></div>
+  <div><label>Jours</label><input type="number" step="any" value="${l.j===undefined?1:l.j}" oninput="cur.lines[${i}].j=this.value;tot()"></div>
+  <div><label>Prix HT</label><input type="number" step="any" value="${l.p}" oninput="cur.lines[${i}].p=this.value;tot()"></div>
+  <div><label>TVA %</label><input type="number" step="any" value="${l.t}" oninput="cur.lines[${i}].t=this.value;tot()"></div></div>
+  <button class="g d" style="margin-top:8px" onclick="cur.lines.splice(${i},1);R()">Supprimer la ligne</button></div>`).join("")}
+  <div class="row"><button class="g" onclick="cur.lines.push({d:'',q:1,p:0,t:S.settings.tva});R()">+ Ligne libre</button><select onchange="addM(this.value)"><option value="">+ Depuis mon matériel…</option>${S.mat.map(m=>`<option value="${m.id}">${esc(m.name)} — ${fmt(m.p)}</option>`).join("")}</select></div>
+  <label style="display:flex;align-items:center;gap:8px;color:var(--tx);font-size:16px"><input type="checkbox" style="width:auto" ${d.rem?"checked":""} onchange="cur.rem=this.checked;R()"> Appliquer une remise</label>${d.rem?`<label>Montant de la remise (HT, en ${esc(S.settings.cur)})</label><input type="number" step="any" min="0" value="${d.remAmt||0}" oninput="cur.remAmt=this.value;tot()">`:""}<div class="tot" id="tot"></div>
+  <label>Note (visible sur le document)</label><textarea rows="2" oninput="cur.note=this.value">${esc(d.note)}</textarea>
+  <div class="row" style="margin-top:14px"><button class="g" onclick="cancelE()">Annuler</button><button class="p" onclick="saveD()">Enregistrer</button></div>
+  <script>tot()<\/script>`;
+}
+function tot(){const e=$("#tot");if(!e)return;const t=T(cur);e.innerHTML=(t.rem?`Total brut HT : ${fmt(t.bt)}<br>Remise : −${fmt(t.rem)}<br>`:"")+`Total HT : ${fmt(t.ht)}<br>TVA : ${fmt(t.tv)}<br><b>Total TTC : ${fmt(t.ttc)}</b>`}
+function qc(){const n=$("#qc").value.trim();if(!n)return;const c={id:uid(),name:n,email:"",tel:"",addr:""};S.clients.push(c);cur.clientId=c.id;save();R();tot()}
+function saveD(){
+  if(!cur.num)cur.num=nextNum(cur.type,cur.date);
+  const d={...cur};delete d.isNew;
+  const i=S.docs.findIndex(x=>x.id==d.id);
+  if(i>=0)S.docs[i]=d;else S.docs.push(d);
+  save();const id=d.id;cur=null;go("view",id);
+}
+function cancelE(){const id=cur&&!cur.isNew?cur.id:null;cur=null;id?go("view",id):go("list")}
+function gd(){return S.docs.find(d=>d.id==v.id)}
+function vView(){
+  const d=gd();if(!d)return vList();
+  const c=cl(d.clientId),s=S.settings,t=T(d),dev=d.type=="devis";
+  return `<div class="noprint"><button class="g" onclick="go('list')">← Retour</button>
+  <label>Statut</label><select onchange="gd().status=this.value;save();R()">${ST[d.type].map(x=>`<option ${x==d.status?"selected":""}>${x}</option>`).join("")}</select>
+  <div class="row" style="flex-wrap:wrap;margin-top:10px"><button class="p" onclick="window.print()">Imprimer / PDF</button><button class="g" onclick="ed()">Modifier</button>
+  ${dev?`<button class="g" onclick="toF()">Convertir en facture</button>`:""}
+  <button class="g d" onclick="del()">${delF==d.id?"Confirmer ?":"Supprimer"}</button></div>${msg?`<p class="mut">${msg}</p>`:""}</div>
+  <div class="doc"><div class="between" style="align-items:flex-start"><div>${s.logo?`<img src="${s.logo}" alt="" style="max-height:70px;max-width:180px;display:block;margin-bottom:6px">`:""}<b>${esc(s.name||"Votre entreprise")}</b><br>${esc(s.addr).replace(/\n/g,"<br>")}${s.siret?`<br>Matricule fiscale : ${esc(s.siret)}`:""}${s.email?`<br>${esc(s.email)}`:""}${s.tel?`<br>${esc(s.tel)}`:""}</div>
+  <div style="text-align:right"><h2 style="margin:0">${dev?"DEVIS":"FACTURE"}</h2>${esc(d.num)}<br>Date : ${fd(d.date)}${dev?"":`<br>Échéance : ${fd(d.due)}`}</div></div>
+  <p><b>Client</b><br>${esc(c.name||"—")}${c.addr?"<br>"+esc(c.addr).replace(/\n/g,"<br>"):""}${c.mf?"<br>Matricule fiscale : "+esc(c.mf):""}${c.email?"<br>"+esc(c.email):""}</p>
+  <div class="scroll"><table><tr><th>Description</th><th class="r">Qté</th><th class="r">Jours</th><th class="r">PU HT</th><th class="r">TVA</th><th class="r">Total HT</th></tr>
+  ${d.lines.map(l=>`<tr><td>${esc(l.d)}</td><td class="r">${+l.q||0}</td><td class="r">${J(l)}</td><td class="r">${fmt(+l.p)}</td><td class="r">${+l.t||0}%</td><td class="r">${fmt((+l.q||0)*J(l)*(+l.p||0))}</td></tr>`).join("")}</table></div>
+  <div style="text-align:right">${t.rem?`Total brut HT : ${fmt(t.bt)}<br>Remise : −${fmt(t.rem)}<br>`:""}Total HT : ${fmt(t.ht)}<br>TVA : ${fmt(t.tv)}<br><b style="font-size:18px">Total TTC : ${fmt(t.ttc)}</b></div>
+  ${d.note?`<p>${esc(d.note).replace(/\n/g,"<br>")}</p>`:""}${s.mentions?`<p style="font-size:12px;color:#555">${esc(s.mentions).replace(/\n/g,"<br>")}</p>`:""}</div>`;
+}
+function ed(){cur=JSON.parse(JSON.stringify(gd()));go("edit")}
+function del(){const d=gd();if(delF!=d.id){delF=d.id;R();return}S.docs=S.docs.filter(x=>x.id!=d.id);save();go("list")}
+function toF(){
+  const d=gd(),n={...JSON.parse(JSON.stringify(d)),id:uid(),type:"facture",date:today(),due:today(30),status:"Brouillon"};
+  n.num=nextNum("facture",n.date);S.docs.push(n);d.status="Accepté";save();go("view",n.id);msg="Facture créée à partir du devis "+esc(d.num)+".";R();
+}
+
+let ec=null;
+function vClients(){
+  const c=ec?S.clients.find(x=>x.id==ec):{};
+  return `<h2>Clients</h2>
+  <div class="card"><label>Nom</label><input id="cn" value="${esc(c.name)}"><label>Matricule fiscale</label><input id="cm" value="${esc(c.mf)}"><label>E-mail</label><input id="ce" value="${esc(c.email)}"><label>Téléphone</label><input id="ct" value="${esc(c.tel)}"><label>Adresse</label><textarea id="ca" rows="2">${esc(c.addr)}</textarea>
+  <div class="row" style="margin-top:10px">${ec?`<button class="g" onclick="ec=null;R()">Annuler</button>`:""}<button class="p" onclick="saveC()">${ec?"Mettre à jour":"Ajouter le client"}</button></div></div>
+  ${S.clients.map(x=>`<div class="card between"><div onclick="ec='${x.id}';R();scrollTo(0,0)" style="cursor:pointer;flex:1"><b>${esc(x.name)}</b><div class="mut">${esc(x.email||x.tel||"")}</div></div><button class="g d" onclick="delC('${x.id}')">${delF==x.id?"Confirmer ?":"Suppr."}</button></div>`).join("")}`;
+}
+function saveC(){
+  const n=$("#cn").value.trim();if(!n)return;
+  const o={name:n,mf:$("#cm").value,email:$("#ce").value,tel:$("#ct").value,addr:$("#ca").value};
+  if(ec)Object.assign(S.clients.find(x=>x.id==ec),o);else S.clients.push({id:uid(),...o});
+  ec=null;save();R();
+}
+function delC(id){if(delF!=id){delF=id;R();return}S.clients=S.clients.filter(x=>x.id!=id);delF=null;save();R()}
+
+function addM(id){const m=S.mat.find(x=>x.id==id);if(!m)return;const l=cur.lines;if(l.length==1&&!l[0].d&&!+l[0].p)l.pop();l.push({d:m.name,q:1,p:m.p,t:m.t});R()}
+let em=null,mq="";
+function vMat(){
+  const m=em?S.mat.find(x=>x.id==em):{};
+  return `<h2>Matériel</h2><div class="card"><label>Désignation</label><input id="mn" value="${esc(m.name)}">
+  <div class="row"><div><label>Référence</label><input id="mr" value="${esc(m.ref)}"></div><div><label>Stock</label><input id="ms" type="number" step="any" value="${m.s==null?0:m.s}"></div></div>
+  <div class="row"><div><label>Prix HT</label><input id="mp" type="number" step="any" value="${m.p==null?0:m.p}"></div><div><label>TVA %</label><input id="mt" type="number" step="any" value="${m.t==null?S.settings.tva:m.t}"></div></div>
+  <div class="row" style="margin-top:10px">${em?`<button class="g" onclick="em=null;R()">Annuler</button>`:""}<button class="p" onclick="saveM()">${em?"Mettre à jour":"Ajouter au matériel"}</button></div></div>
+  <input placeholder="Rechercher…" value="${esc(mq)}" oninput="mq=this.value;mL()" style="margin-top:8px"><div id="ml">${mList()}</div>`;
+}
+function mL(){$("#ml").innerHTML=mList()}
+function mList(){
+  const q=mq.toLowerCase();
+  return S.mat.filter(x=>((x.name||"")+" "+(x.ref||"")).toLowerCase().includes(q)).map(x=>`<div class="card"><div class="between"><div><b>${esc(x.name)}</b><div class="mut">${esc(x.ref||"")} ${fmt(x.p)} HT · TVA ${x.t}%</div></div><span class="badge">${x.s<=0?"Rupture":"Stock : "+x.s}</span></div>
+  <div class="row"><button class="g" onclick="stk('${x.id}',-1)">−1</button><button class="g" onclick="stk('${x.id}',1)">+1</button><button class="g" onclick="em='${x.id}';R();scrollTo(0,0)">Modifier</button><button class="g d" onclick="delM('${x.id}')">${delF==x.id?"Confirmer ?":"Suppr."}</button></div></div>`).join("")||`<p class="mut">Aucun matériel enregistré.</p>`;
+}
+function stk(id,n){const x=S.mat.find(y=>y.id==id);x.s=(+x.s||0)+n;save();mL()}
+function delM(id){if(delF!=id){delF=id;mL();return}S.mat=S.mat.filter(x=>x.id!=id);delF=null;save();mL()}
+function saveM(){
+  const n=$("#mn").value.trim();if(!n)return;
+  const o={name:n,ref:$("#mr").value,s:+$("#ms").value||0,p:+$("#mp").value||0,t:+$("#mt").value||0};
+  if(em)Object.assign(S.mat.find(x=>x.id==em),o);else S.mat.push({id:uid(),...o});
+  em=null;save();R();
+}
+function vSet(){
+  const s=S.settings;
+  return `<h2>Réglages</h2><div class="card">
+  <label>Logo</label>${s.logo?`<img src="${s.logo}" alt="Logo" style="max-height:70px;max-width:100%;display:block;margin:6px 0">`:""}<input type="file" accept="image/*" onchange="lg(this)">${s.logo?`<button class="g d" style="margin-top:6px" onclick="S.settings.logo='';save();R()">Retirer le logo</button>`:""}<label>Nom de l’entreprise</label><input id="sn" value="${esc(s.name)}"><label>Adresse</label><textarea id="sa" rows="2">${esc(s.addr)}</textarea>
+  <label>Matricule fiscale (votre entreprise)</label><input id="ss" value="${esc(s.siret)}"><label>E-mail</label><input id="se" value="${esc(s.email)}"><label>Téléphone</label><input id="st" value="${esc(s.tel)}">
+  <div class="row"><div><label>TVA par défaut %</label><input id="sv" type="number" step="any" value="${s.tva}"></div><div><label>Devise</label><input id="sc" value="${esc(s.cur)}"></div></div>
+  <label>Mentions légales (bas de page)</label><textarea id="sm" rows="3">${esc(s.mentions)}</textarea>
+  <button class="p" style="margin-top:10px;width:100%" onclick="saveS()">Enregistrer</button></div>
+  <h2>Sauvegarde et transfert</h2>
+  <p class="mut">Les données restent dans ce navigateur. Pour passer du téléphone au PC : copiez le texte ci-dessous, puis collez-le dans l’autre appareil et appuyez sur Importer.</p>
+  <textarea id="bk" rows="5">${esc(JSON.stringify(S))}</textarea>
+  <div class="row"><button class="g" onclick="cp()">Copier</button><button class="g" onclick="imp()">Importer</button></div><p class="mut" id="bm"></p>`;
+}
+function lg(i){const f=i.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{const im=new Image();im.onload=()=>{const k=Math.min(1,400/im.width),c=document.createElement("canvas");c.width=Math.max(1,Math.round(im.width*k));c.height=Math.max(1,Math.round(im.height*k));c.getContext("2d").drawImage(im,0,0,c.width,c.height);saveS();S.settings.logo=c.toDataURL("image/png");save();R()};im.src=r.result};r.readAsDataURL(f)}
+function saveS(){S.settings={logo:S.settings.logo||"",name:$("#sn").value,addr:$("#sa").value,siret:$("#ss").value,email:$("#se").value,tel:$("#st").value,tva:+$("#sv").value||0,cur:$("#sc").value||"€",mentions:$("#sm").value};save();$("#bk").value=JSON.stringify(S);$("#bm").textContent="Réglages enregistrés."}
+function cp(){const t=$("#bk");t.select();let ok=false;try{ok=document.execCommand("copy")}catch(e){}$("#bm").textContent=ok?"Copié.":"Sélectionné : faites une copie manuelle."}
+function imp(){try{const o=JSON.parse($("#bk").value);if(!o.docs||!o.clients||!o.settings)throw 0;S=o;S.mat=S.mat||[];save();go("set");$("#bm").textContent="Données importées."}catch(e){$("#bm").textContent="Texte invalide : import annulé."}}
+R();
+</script></body></html>
